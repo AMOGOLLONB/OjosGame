@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Eye Runner - ¡Cierra los ojos para saltar!</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tensorflow/4.11.0/tf.min.js"></script>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        font-family: "Arial", sans-serif;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        min-height: 100vh;
+        color: white;
+      }
+
+      .container {
+        text-align: center;
+        max-width: 900px;
+        width: 100%;
+        padding: 20px;
+      }
+
+      h1 {
+        font-size: 2.5em;
+        margin-bottom: 10px;
+        text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+      }
+
+      .instructions {
+        background: rgba(255, 255, 255, 0.2);
+        padding: 15px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        backdrop-filter: blur(10px);
+      }
+
+      .game-area {
+        position: relative;
+        background: linear-gradient(180deg, #87ceeb 0%, #98d8e8 100%);
+        border-radius: 15px;
+        overflow: hidden;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        margin-bottom: 20px;
+      }
+
+      #gameCanvas {
+        display: block;
+        width: 100%;
+        height: 400px;
+        background: transparent;
+      }
+
+      .controls {
+        display: flex;
+        gap: 15px;
+        justify-content: center;
+        flex-wrap: wrap;
+      }
+
+      button {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        border: none;
+        padding: 15px 30px;
+        font-size: 1.1em;
+        border-radius: 10px;
+        cursor: pointer;
+        transition: all 0.3s;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+      }
+
+      button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+      }
+
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .stats {
+        display: flex;
+        gap: 20px;
+        justify-content: center;
+        margin-bottom: 20px;
+        font-size: 1.2em;
+      }
+
+      .stat-item {
+        background: rgba(255, 255, 255, 0.2);
+        padding: 10px 20px;
+        border-radius: 10px;
+        backdrop-filter: blur(10px);
+      }
+
+      .status {
+        background: rgba(255, 255, 255, 0.2);
+        padding: 10px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        backdrop-filter: blur(10px);
+        min-height: 50px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .webcam-container {
+        display: none;
+        margin-bottom: 20px;
+      }
+
+      #webcam {
+        width: 224px;
+        height: 224px;
+        border-radius: 10px;
+        border: 3px solid white;
+      }
+
+      .eye-indicator {
+        display: inline-block;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        margin-left: 10px;
+        vertical-align: middle;
+      }
+
+      .eye-open {
+        background: #4ade80;
+        box-shadow: 0 0 10px #4ade80;
+      }
+
+      .eye-closed {
+        background: #f87171;
+        box-shadow: 0 0 10px #f87171;
+      }
+
+      .game-over {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(0, 0, 0, 0.8);
+        padding: 30px;
+        border-radius: 15px;
+        display: none;
+      }
+
+      .game-over h2 {
+        font-size: 2em;
+        margin-bottom: 15px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>🎮 Eye Runner Game</h1>
+
+      <div class="instructions">
+        <h3>📖 Instrucciones</h3>
+        <p>¡Cierra los ojos para hacer saltar a Mario! 👁️</p>
+        <p>
+          Mantén los ojos abiertos para correr, ciérralos para saltar obstáculos
+        </p>
+      </div>
+
+      <div class="stats">
+        <div class="stat-item">
+          <strong>Puntuación:</strong> <span id="score">0</span>
+        </div>
+        <div class="stat-item">
+          <strong>Récord:</strong> <span id="highScore">0</span>
+        </div>
+      </div>
+
+      <div class="status">
+        <span id="statusText">Haz clic en "Iniciar Cámara" para comenzar</span>
+        <span id="eyeIndicator" class="eye-indicator"></span>
+      </div>
+
+      <div class="webcam-container">
+        <video id="webcam" autoplay playsinline></video>
+      </div>
+
+      <div class="game-area">
+        <canvas id="gameCanvas"></canvas>
+        <div class="game-over" id="gameOver">
+          <h2>¡Game Over!</h2>
+          <p>Puntuación: <span id="finalScore">0</span></p>
+          <button onclick="restartGame()">Jugar de Nuevo</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="startBtn" onclick="initCamera()">Iniciar Cámara</button>
+        <button id="playBtn" onclick="startGame()" disabled>Jugar</button>
+        <button onclick="location.reload()">Reiniciar</button>
+      </div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+      canvas.width = 800;
+      canvas.height = 400;
+
+      let model, webcam;
+      let isModelReady = false;
+      let gameRunning = false;
+      let score = 0;
+      let highScore = localStorage.getItem("highScore") || 0;
+      document.getElementById("highScore").textContent = highScore;
+
+      // Game variables
+      const player = {
+        x: 100,
+        y: 300,
+        width: 40,
+        height: 60,
+        velocityY: 0,
+        jumping: false,
+        color: "#ff0000",
+      };
+
+      const gravity = 0.8;
+      const jumpForce = -15;
+      const groundY = 300;
+      let obstacles = [];
+      let gameSpeed = 5;
+      let frameCount = 0;
+      let eyesClosed = false;
+      let lastJumpTime = 0;
+
+      // Initialize Camera and Model
+      async function initCamera() {
+        const statusText = document.getElementById("statusText");
+        const eyeIndicator = document.getElementById("eyeIndicator");
+
+        try {
+          statusText.textContent = "Cargando modelo de TensorFlow...";
+
+          // Load model from Teachable Machine
+          const modelURL =
+            "https://teachablemachine.withgoogle.com/models/l8f4NOK7I/";
+          model = await tf.loadLayersModel(modelURL + "model.json");
+
+          statusText.textContent = "Iniciando cámara...";
+
+          // Get webcam
+          webcam = document.getElementById("webcam");
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: "user",
+              width: 224,
+              height: 224,
+            },
+          });
+
+          webcam.srcObject = stream;
+
+          await new Promise((resolve) => {
+            webcam.onloadedmetadata = () => {
+              webcam.play();
+              resolve();
+            };
+          });
+
+          document.querySelector(".webcam-container").style.display = "block";
+
+          isModelReady = true;
+          document.getElementById("startBtn").disabled = true;
+          document.getElementById("playBtn").disabled = false;
+          statusText.textContent = '¡Listo! Haz clic en "Jugar" para comenzar';
+          eyeIndicator.style.display = "inline-block";
+
+          predictEyes();
+        } catch (error) {
+          statusText.textContent = "Error: " + error.message;
+          console.error("Error completo:", error);
+        }
+      }
+
+      function preprocessImage(videoElement) {
+        return tf.tidy(() => {
+          // Capture frame from video
+          const img = tf.browser.fromPixels(videoElement);
+
+          // Resize to 224x224
+          const resized = tf.image.resizeBilinear(img, [224, 224]);
+
+          // Normalize to [-1, 1]
+          const normalized = resized.div(127.5).sub(1);
+
+          // Add batch dimension
+          const batched = normalized.expandDims(0);
+
+          return batched;
+        });
+      }
+
+      let previousEyeState = false;
+
+      async function predictEyes() {
+        if (!isModelReady || !webcam || webcam.readyState !== 4) {
+          if (isModelReady) {
+            requestAnimationFrame(predictEyes);
+          }
+          return;
+        }
+
+        try {
+          const tensor = preprocessImage(webcam);
+          const prediction = await model.predict(tensor);
+          const scores = await prediction.data();
+          tensor.dispose();
+          prediction.dispose();
+
+          const eyeIndicator = document.getElementById("eyeIndicator");
+
+          // Umbral más alto para evitar falsos positivos
+          if (scores[1] > 0.85) {
+            // Closed eyes - umbral más alto
+            if (!previousEyeState) {
+              // Solo si acabamos de cerrar los ojos
+              eyesClosed = true;
+              previousEyeState = true;
+            }
+            eyeIndicator.className = "eye-indicator eye-closed";
+            document.getElementById("statusText").textContent =
+              "👁️ Ojos cerrados - ¡Saltando!";
+          } else {
+            // Open eyes
+            eyesClosed = false;
+            previousEyeState = false;
+            eyeIndicator.className = "eye-indicator eye-open";
+            document.getElementById("statusText").textContent =
+              "👀 Ojos abiertos - Corriendo";
+          }
+        } catch (error) {
+          console.error("Error en predicción:", error);
+        }
+
+        requestAnimationFrame(predictEyes);
+      }
+
+      function startGame() {
+        if (!isModelReady) return;
+
+        gameRunning = true;
+        score = 0;
+        gameSpeed = 5;
+        obstacles = [];
+        frameCount = 0;
+        player.y = groundY;
+        player.velocityY = 0;
+        player.jumping = false;
+
+        document.getElementById("gameOver").style.display = "none";
+        document.getElementById("playBtn").disabled = true;
+        document.getElementById("score").textContent = "0";
+
+        gameLoop();
+      }
+
+      function restartGame() {
+        startGame();
+      }
+
+      function jump() {
+        const now = Date.now();
+        if (!player.jumping && now - lastJumpTime > 300) {
+          player.velocityY = jumpForce;
+          player.jumping = true;
+          lastJumpTime = now;
+        }
+      }
+
+      function createObstacle() {
+        const height = 40 + Math.random() * 30;
+        obstacles.push({
+          x: canvas.width,
+          y: groundY + player.height - height,
+          width: 30,
+          height: height,
+          color: "#2ecc71",
+        });
+      }
+
+      function updateGame() {
+        // Player physics
+        player.velocityY += gravity;
+        player.y += player.velocityY;
+
+        if (player.y >= groundY) {
+          player.y = groundY;
+          player.velocityY = 0;
+          player.jumping = false;
+        }
+
+        // Jump ONLY when eyes are closed AND player is on the ground
+        if (eyesClosed && !player.jumping) {
+          jump();
+          eyesClosed = false; // Reset para evitar saltos múltiples
+        }
+
+        // Create obstacles
+        frameCount++;
+        if (frameCount % 100 === 0) {
+          createObstacle();
+        }
+
+        // Update obstacles
+        for (let i = obstacles.length - 1; i >= 0; i--) {
+          obstacles[i].x -= gameSpeed;
+
+          // Remove off-screen obstacles
+          if (obstacles[i].x + obstacles[i].width < 0) {
+            obstacles.splice(i, 1);
+            score += 10;
+            document.getElementById("score").textContent = score;
+
+            if (score > highScore) {
+              highScore = score;
+              localStorage.setItem("highScore", highScore);
+              document.getElementById("highScore").textContent = highScore;
+            }
+
+            // Increase speed
+            if (score % 100 === 0) {
+              gameSpeed += 0.5;
+            }
+          }
+
+          // Collision detection
+          if (obstacles[i] && checkCollision(player, obstacles[i])) {
+            endGame();
+          }
+        }
+      }
+
+      function checkCollision(rect1, rect2) {
+        return (
+          rect1.x < rect2.x + rect2.width &&
+          rect1.x + rect1.width > rect2.x &&
+          rect1.y < rect2.y + rect2.height &&
+          rect1.y + rect1.height > rect2.y
+        );
+      }
+
+      function drawGame() {
+        // Clear canvas
+        ctx.fillStyle = "#87CEEB";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Draw ground
+        ctx.fillStyle = "#8B4513";
+        ctx.fillRect(
+          0,
+          groundY + player.height,
+          canvas.width,
+          canvas.height - groundY - player.height
+        );
+
+        // Draw grass
+        ctx.fillStyle = "#228B22";
+        ctx.fillRect(0, groundY + player.height, canvas.width, 10);
+
+        // Draw player (Mario-style)
+        ctx.fillStyle = player.color;
+        ctx.fillRect(player.x, player.y, player.width, player.height);
+
+        // Draw cap
+        ctx.fillStyle = player.color;
+        ctx.fillRect(player.x - 5, player.y - 10, player.width + 10, 15);
+
+        // Draw face
+        ctx.fillStyle = "#FFD700";
+        ctx.fillRect(player.x + 5, player.y + 10, player.width - 10, 30);
+
+        // Draw overalls
+        ctx.fillStyle = "#0000FF";
+        ctx.fillRect(player.x + 10, player.y + 40, player.width - 20, 20);
+
+        // Draw obstacles (pipes)
+        obstacles.forEach((obs) => {
+          ctx.fillStyle = obs.color;
+          ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+
+          // Pipe details
+          ctx.fillStyle = "#27ae60";
+          ctx.fillRect(obs.x, obs.y, obs.width, 5);
+          ctx.fillRect(obs.x - 3, obs.y, obs.width + 6, 8);
+        });
+      }
+
+      function gameLoop() {
+        if (!gameRunning) return;
+
+        updateGame();
+        drawGame();
+
+        requestAnimationFrame(gameLoop);
+      }
+
+      function endGame() {
+        gameRunning = false;
+        document.getElementById("finalScore").textContent = score;
+        document.getElementById("gameOver").style.display = "block";
+        document.getElementById("playBtn").disabled = false;
+      }
+
+      // Draw initial scene
+      drawGame();
+    </script>
+  </body>
+</html>
